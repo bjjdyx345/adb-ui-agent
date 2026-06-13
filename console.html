@@ -1,0 +1,923 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ADB UI Agent 控制台</title>
+<style>
+  :root {
+    --bg: #f5f5f5;
+    --surface: #ffffff;
+    --surface2: #f0f0f0;
+    --border: #e0e0e0;
+    --primary: #1976d2;
+    --primary-dk: #1565c0;
+    --primary-lt: #e3f2fd;
+    --accent: #ff6f00;
+    --success: #2e7d32;
+    --error: #c62828;
+    --recording: #e53935;
+    --text: #212121;
+    --text2: #616161;
+    --radius: 6px;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  
+  body {
+    font-family: -apple-system, 'PingFang SC', 'Microsoft YaHei', sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    height: 100vh;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  /* ── Recording pulse ── */
+  @keyframes recPulse { 0%,100% { opacity:1 } 50% { opacity:0.3 } }
+  .rec-dot { display:inline-block; width:10px; height:10px; border-radius:50%; background:var(--recording); animation:recPulse 1.2s infinite; margin-right:6px; vertical-align:middle }
+
+  /* ── Header ── */
+  header {
+    background: linear-gradient(135deg, #1565c0, #1976d2);
+    color: white;
+    padding: 8px 16px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    box-shadow: 0 1px 6px rgba(0,0,0,0.12);
+    flex-shrink: 0; min-height: 44px;
+  }
+  header h1 { font-size: 15px; font-weight: 600; letter-spacing: .5px }
+  .hdr-spacer { flex: 1 }
+  .hdr-dev { font-size:12px; opacity:.85; background:rgba(255,255,255,.15); padding:3px 10px; border-radius:12px }
+  .hdr-dev .dev-serial { font-weight:600 }
+
+  /* ── Toolbar ── */
+  .toolbar {
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    padding: 6px 12px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+  }
+  .btn {
+    border: 1px solid var(--border);
+    background: var(--surface);
+    padding: 5px 14px;
+    border-radius: var(--radius);
+    cursor: pointer;
+    font-size: 13px;
+    font-family: inherit;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    transition: all .15s;
+    white-space: nowrap;
+  }
+  .btn:hover { background: var(--surface2); border-color: #ccc }
+  .btn.primary { background: var(--primary); color: #fff; border-color: var(--primary) }
+  .btn.primary:hover { background: var(--primary-dk) }
+  .btn.danger { border-color: var(--error); color: var(--error) }
+  .btn.danger:hover { background: #ffebee }
+  .btn.rec { border-color: var(--recording); color: var(--recording); font-weight:600 }
+  .btn.rec.active { background: var(--recording); color: #fff; animation: recPulse 1.2s infinite }
+  .btn.small { padding: 3px 8px; font-size: 11px }
+  .btn.slim { padding: 2px 6px; font-size: 10px; gap: 0 }
+
+  /* ── Main content ── */
+  .main {
+    display: flex;
+    flex: 1;
+    overflow: hidden;
+  }
+
+  /* ── Left: Tree Panel ── */
+  .tree-panel {
+    width: 280px;
+    flex-shrink: 0;
+    background: var(--surface);
+    border-right: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .tree-panel-header {
+    padding: 8px 12px;
+    border-bottom: 1px solid var(--border);
+    font-size: 13px;
+    font-weight: 600;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-shrink: 0;
+  }
+  .tree-panel-body {
+    flex: 1;
+    overflow-y: auto;
+    padding: 4px 0;
+  }
+  .tree-empty {
+    padding: 24px 12px;
+    text-align: center;
+    color: var(--text2);
+    font-size: 12px;
+    line-height: 1.8;
+  }
+
+  /* ── Tree Nodes ── */
+  .tree-node { user-select: none }
+  .tree-node-row {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 4px 8px;
+    cursor: pointer;
+    font-size: 13px;
+    border-left: 3px solid transparent;
+    transition: all .12s;
+    border-radius: 0 4px 4px 0;
+    margin: 1px 4px 1px 0;
+  }
+  .tree-node-row:hover { background: var(--surface2) }
+  .tree-node-row.active { background: var(--primary-lt); border-left-color: var(--primary); font-weight: 600 }
+  .tree-node-row.current { background: #e8f5e9; border-left-color: var(--success) }
+  .tree-toggle { width: 18px; height: 18px; display: flex; align-items: center; justify-content: center; font-size: 10px; flex-shrink: 0; color: var(--text2); border-radius: 3px }
+  .tree-toggle:hover { background: #ddd }
+  .tree-toggle.hidden { visibility: hidden }
+  .tree-name { flex:1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+  .tree-time { font-size: 10px; color: #aaa; flex-shrink: 0 }
+  .tree-children { overflow: hidden }
+  .tree-children.collapsed { display: none }
+  .tree-click-badge {
+    font-size: 9px;
+    padding: 1px 5px;
+    border-radius: 8px;
+    background: #fff3e0;
+    color: #e65100;
+    flex-shrink: 0;
+    max-width: 80px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .tree-actions {
+    display: none;
+    gap: 2px;
+  }
+  .tree-node-row:hover .tree-actions { display: flex }
+  .tree-icon-btn {
+    width: 18px; height: 18px; border: none; background: transparent;
+    cursor: pointer; font-size: 10px; display: flex; align-items: center;
+    justify-content: center; border-radius: 3px; color: var(--text2);
+  }
+  .tree-icon-btn:hover { background: #ddd }
+
+  /* ── Center: Screenshot ── */
+  .screen-panel {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: #1a1a1a;
+    position: relative;
+    overflow: auto;
+  }
+  .screen-wrap {
+    position: relative;
+    display: inline-block;
+    line-height: 0;
+  }
+  .screen-wrap img {
+    display: block;
+    max-height: calc(100vh - 120px);
+    max-width: calc(100vw - 560px);
+    object-fit: contain;
+  }
+  .hotzone-overlay {
+    position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+    pointer-events: none;
+  }
+  .hotzone {
+    position: absolute;
+    border: 2px solid rgba(255,111,0,.7);
+    background: rgba(255,111,0,.1);
+    pointer-events: auto;
+    cursor: pointer;
+    transition: all .15s;
+    z-index: 2;
+  }
+  .hotzone:hover {
+    border-color: rgba(255,111,0,1);
+    background: rgba(255,111,0,.25);
+    box-shadow: 0 0 8px rgba(255,111,0,.4);
+  }
+  .hotzone.hl { border-color:#f00; background:rgba(255,0,0,.2) }
+  .hotzone .hz-label {
+    position: absolute; top: -20px; left: 50%; transform:translateX(-50%);
+    background: #333; color: #fff; font-size: 10px; padding: 1px 6px;
+    border-radius: 3px; white-space: nowrap; pointer-events: none;
+    opacity: 0; transition: opacity .15s;
+  }
+  .hotzone:hover .hz-label { opacity: 1 }
+  .screen-watermark {
+    position: absolute; bottom: 8px; right: 8px;
+    background: rgba(0,0,0,.5); color: #fff; font-size: 10px;
+    padding: 2px 6px; border-radius: 3px; z-index: 1;
+  }
+  .recording-indicator {
+    position: absolute; top: 8px; right: 8px;
+    background: var(--recording); color: #fff;
+    font-size: 11px; padding: 3px 10px; border-radius: 12px;
+    z-index: 3; font-weight:600; letter-spacing:.5px;
+    box-shadow: 0 2px 8px rgba(229,57,53,.4);
+  }
+
+  /* ── Right: Elements ── */
+  .elem-panel {
+    width: 280px;
+    flex-shrink: 0;
+    background: var(--surface);
+    border-left: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .elem-panel-header {
+    padding: 8px 12px;
+    border-bottom: 1px solid var(--border);
+    font-size: 13px;
+    font-weight: 600;
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .elem-count { font-size: 11px; color: var(--text2); font-weight: 400 }
+  .elem-list {
+    flex: 1;
+    overflow-y: auto;
+    padding: 0;
+    min-height: 0;
+  }
+  .elem-item {
+    padding: 7px 12px;
+    border-bottom: 1px solid #f5f5f5;
+    cursor: pointer;
+    font-size: 12px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    transition: background .12s;
+  }
+  .elem-item:hover { background: var(--primary-lt) }
+  .elem-item.hl { background: #fff3e0; border-left: 3px solid var(--accent) }
+  .elem-num { color: var(--text2); font-size: 10px; width: 20px; text-align: right; flex-shrink: 0 }
+  .elem-text { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+  .elem-type {
+    font-size: 9px; padding: 1px 4px; border-radius: 3px;
+    background: #e0e0e0; color: #555; flex-shrink: 0;
+  }
+  .elem-coord { font-size: 10px; color: #aaa; flex-shrink: 0 }
+
+  /* ── Node Editor (bottom of right panel) ── */
+  .node-editor {
+    border-top: 1px solid var(--border);
+    padding: 10px 12px;
+    flex-shrink: 0;
+    display: none;
+  }
+  .node-editor.visible { display: block }
+  .node-editor h4 { font-size: 12px; margin-bottom: 8px; color: var(--text2) }
+  .node-editor label { font-size: 11px; color: var(--text2); display: block; margin-bottom: 3px }
+  .node-editor input, .node-editor textarea {
+    width: 100%;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 5px 8px;
+    font-size: 12px;
+    font-family: inherit;
+    margin-bottom: 8px;
+    resize: vertical;
+  }
+  .node-editor textarea { height: 48px }
+  .node-editor-actions { display: flex; gap: 6px; justify-content: flex-end }
+
+  /* ── Toast ── */
+  .toast {
+    position: fixed; top: 16px; left: 50%; transform: translateX(-50%);
+    background: #333; color: #fff; padding: 8px 20px; border-radius: 20px;
+    font-size: 13px; z-index: 9999; pointer-events: none;
+    opacity: 0; transition: opacity .3s;
+  }
+  .toast.show { opacity: 1 }
+  .toast.success { background: var(--success) }
+  .toast.error { background: var(--error) }
+
+  /* ── Scrollbar ── */
+  ::-webkit-scrollbar { width: 4px }
+  ::-webkit-scrollbar-thumb { background: #ccc; border-radius: 2px }
+</style>
+</head>
+<body>
+
+<!-- Toast -->
+<div class="toast" id="toast"></div>
+
+<!-- Header -->
+<header>
+  <h1>📱 ADB UI Agent</h1>
+  <span class="hdr-dev" id="hdrDev">--</span>
+  <span class="hdr-spacer"></span>
+  <button class="btn small" onclick="refreshDevices()">🔄 刷新设备</button>
+</header>
+
+<!-- Toolbar -->
+<div class="toolbar" id="toolbar">
+  <button class="btn primary" id="btnCapture" onclick="capturePage()">📸 抓取页面</button>
+  <button class="btn rec" id="btnRecord" onclick="toggleRecording()">⏺ 开始录制</button>
+  <button class="btn" id="btnExport" onclick="exportTree()" disabled>📥 导出报告</button>
+  <button class="btn danger slim" id="btnClearTree" onclick="clearTree()" disabled>🗑 清空树</button>
+  <span style="flex:1"></span>
+  <span id="currentNodeLabel" style="font-size:11px;color:var(--text2)"></span>
+</div>
+
+<!-- Main -->
+<div class="main">
+  <!-- Left: Tree -->
+  <div class="tree-panel" id="treePanel">
+    <div class="tree-panel-header">
+      <span>🌳 探索树</span>
+      <button class="btn slim" onclick="collapseAllTree()" style="font-size:10px">折起</button>
+    </div>
+    <div class="tree-panel-body" id="treeBody">
+      <div class="tree-empty">
+        📸 点击「抓取页面」开始探索<br>
+        或打开录制模式自动记录
+      </div>
+    </div>
+  </div>
+
+  <!-- Center: Screenshot -->
+  <div class="screen-panel" id="screenPanel">
+    <div style="color:#888;font-size:14px">点击 📸 抓取页面 获取手机画面</div>
+  </div>
+
+  <!-- Right: Elements + Node Editor -->
+  <div class="elem-panel" id="elemPanel">
+    <div class="elem-panel-header">
+      可点击元素 <span class="elem-count" id="elemCount"></span>
+    </div>
+    <div class="elem-list" id="elemList"></div>
+    <div class="node-editor" id="nodeEditor">
+      <h4>📝 节点编辑</h4>
+      <label>名称</label>
+      <input type="text" id="nodeName" placeholder="节点名称" oninput="saveNodeName()">
+      <label>备注</label>
+      <textarea id="nodeNotes" placeholder="备注信息" oninput="saveNodeNotes()"></textarea>
+    </div>
+  </div>
+</div>
+
+<script>
+// ═════════════════════════════════════
+// Config
+// ═════════════════════════════════════
+const API = 'http://localhost:8765';
+const CACHE = {}; // Cache busting
+
+// ═════════════════════════════════════
+// State
+// ═════════════════════════════════════
+let isRecording = false;
+let treeData = { root_id: null, nodes: [] };
+let activeNodeId = null;  // selected in tree
+let currentScreenNodeId = null; // node whose screenshot is shown (may differ from active during recording)
+let currentElements = [];
+let currentScreenshotRel = null;
+let screenW = 1080, screenH = 1920;
+let highlightedElemIdx = -1;
+
+// ═════════════════════════════════════
+// API Helpers
+// ═════════════════════════════════════
+function cacheBust(url) {
+  const sep = url.includes('?') ? '&' : '?';
+  return url + sep + '_=' + Date.now();
+}
+
+async function apiGet(path) {
+  try {
+    const r = await fetch(cacheBust(API + path));
+    return await r.json();
+  } catch(e) {
+    toast('连接失败: ' + e.message, 'error');
+    throw e;
+  }
+}
+
+async function apiPost(path, data) {
+  try {
+    const r = await fetch(API + path, {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify(data || {})
+    });
+    return await r.json();
+  } catch(e) {
+    toast('请求失败: ' + e.message, 'error');
+    throw e;
+  }
+}
+
+// ═════════════════════════════════════
+// Toast
+// ═════════════════════════════════════
+let toastTimer;
+function toast(msg, type='') {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.className = 'toast show ' + type;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { el.className = 'toast'; }, 2000);
+}
+
+// ═════════════════════════════════════
+// Init & Device
+// ═════════════════════════════════════
+async function init() {
+  await refreshDevices();
+  await loadTree();
+}
+
+async function refreshDevices() {
+  try {
+    const st = await apiGet('/api/status');
+    screenW = st.screen_w || 1080;
+    screenH = st.screen_h || 1920;
+    document.getElementById('hdrDev').innerHTML =
+      `<span class="dev-serial">${st.current_device || '--'}</span> ${st.screen_size || ''} | ${st.current_package || ''}`;
+  } catch(e) {}
+}
+
+// ═════════════════════════════════════
+// Capture
+// ═════════════════════════════════════
+async function capturePage() {
+  toast('📸 正在抓取...');
+  try {
+    const r = await apiGet('/api/capture');
+    if (!r.success) { toast('抓取失败', 'error'); return; }
+    
+    currentElements = r.elements || [];
+    currentScreenshotRel = null; // live screenshot via /api/screenshot
+    
+    // If recording, add as root (or ignore if root exists)
+    if (isRecording && !treeData.root_id) {
+      const r2 = await apiPost('/api/tree/add_root', {
+        screenshot_rel: 'screenshot.png',
+        elements: currentElements
+      });
+      await loadTree();
+      currentScreenNodeId = r2.root_id;
+    } else if (!isRecording) {
+      // Just show live screenshot
+      currentScreenNodeId = null;
+    }
+    
+    renderScreenLive();
+    renderElements();
+    document.getElementById('elemCount').textContent = `(${currentElements.length})`;
+    toast('✅ 抓取完成 (' + currentElements.length + ' 个可点击元素)', 'success');
+  } catch(e) {}
+}
+
+// ═════════════════════════════════════
+// Screen Rendering
+// ═════════════════════════════════════
+function renderScreenLive() {
+  const panel = document.getElementById('screenPanel');
+  const imgSrc = cacheBust(API + '/api/screenshot');
+  
+  panel.innerHTML = `
+    <div class="screen-wrap" id="screenWrap">
+      <img src="${imgSrc}" id="screenImg" onload="onScreenLoaded()" />
+      <div class="hotzone-overlay" id="overlay"></div>
+      <div class="screen-watermark">${screenW}×${screenH}</div>
+      ${isRecording ? '<div class="recording-indicator">⏺ 录制中</div>' : ''}
+    </div>`;
+}
+
+function renderScreenFromNode(nodeId) {
+  const node = treeData.nodes.find(n => n.id === nodeId);
+  if (!node || !node.screenshot_rel) return;
+  
+  const panel = document.getElementById('screenPanel');
+  const imgSrc = cacheBust(API + '/api/tree/node_screenshot?node_id=' + nodeId);
+  
+  currentElements = node.elements || [];
+  currentScreenNodeId = nodeId;
+  
+  panel.innerHTML = `
+    <div class="screen-wrap" id="screenWrap">
+      <img src="${imgSrc}" id="screenImg" onload="onScreenLoaded()" />
+      <div class="hotzone-overlay" id="overlay"></div>
+      <div class="screen-watermark">📸 ${node.name} (${node.timestamp})</div>
+    </div>`;
+  
+  renderElements();
+  document.getElementById('elemCount').textContent = `(${currentElements.length})`;
+  highlightedElemIdx = -1;
+  showNodeEditor(node);
+}
+
+function onScreenLoaded() {
+  const img = document.getElementById('screenImg');
+  const overlay = document.getElementById('overlay');
+  if (!img || !overlay) return;
+  
+  // Calculate scale
+  const natW = img.naturalWidth || screenW;
+  const natH = img.naturalHeight || screenH;
+  const scaleX = (img.clientWidth || img.width) / natW;
+  const scaleY = (img.clientHeight || img.height) / natH;
+  
+  // Update hot zones
+  overlay.innerHTML = '';
+  currentElements.forEach((el, i) => {
+    const b = el.bounds; // [x1,y1,x2,y2]
+    if (!b || b.length !== 4) return;
+    const div = document.createElement('div');
+    div.className = 'hotzone' + (i === highlightedElemIdx ? ' hl' : '');
+    div.style.left = (b[0] * scaleX) + 'px';
+    div.style.top = (b[1] * scaleY) + 'px';
+    div.style.width = ((b[2]-b[0]) * scaleX) + 'px';
+    div.style.height = ((b[3]-b[1]) * scaleY) + 'px';
+    
+    const text = el.text || el.content_desc || `[${i}] ${el.class.split('.').pop()}`;
+    div.title = `[${i}] ${text} (${el.center[0]},${el.center[1]})`;
+    
+    const label = document.createElement('span');
+    label.className = 'hz-label';
+    label.textContent = text.substring(0, 20);
+    div.appendChild(label);
+    
+    div.onclick = (e) => {
+      e.stopPropagation();
+      clickElement(i, el, e);
+    };
+    div.onmouseenter = () => { highlightedElemIdx = i; highlightElem(i, true); };
+    div.onmouseleave = () => { highlightedElemIdx = -1; highlightElem(-1, false); };
+    
+    overlay.appendChild(div);
+  });
+}
+
+// ═════════════════════════════════════
+// Elements List
+// ═════════════════════════════════════
+function renderElements() {
+  const list = document.getElementById('elemList');
+  list.innerHTML = currentElements.map((el, i) => {
+    const text = el.text || el.content_desc || `[${i}] ${el.class.split('.').pop()}`;
+    const type = el.class.split('.').pop().substring(0, 10);
+    return `
+      <div class="elem-item${i === highlightedElemIdx ? ' hl' : ''}"
+           id="elemItem${i}"
+           onmouseenter="highlightElem(${i}, true)"
+           onmouseleave="highlightElem(${i}, false)"
+           onclick="clickElement(${i})">
+        <span class="elem-num">${i}</span>
+        <span class="elem-text">${escapeHtml(text)}</span>
+        <span class="elem-type">${type}</span>
+        <span class="elem-coord">${el.center[0]},${el.center[1]}</span>
+      </div>`;
+  }).join('');
+}
+
+function highlightElem(i, on) {
+  if (i < 0) return;
+  // Highlight in overlay
+  const overlay = document.getElementById('overlay');
+  if (overlay && overlay.children[i]) {
+    overlay.children[i].className = on ? 'hotzone hl' : 'hotzone';
+  }
+  // Highlight in list
+  const item = document.getElementById('elemItem' + i);
+  if (item) item.className = 'elem-item' + (on ? ' hl' : '');
+}
+
+function escapeHtml(s) {
+  const d = document.createElement('div');
+  d.textContent = s;
+  return d.innerHTML;
+}
+
+// ═════════════════════════════════════
+// Click Element
+// ═════════════════════════════════════
+async function clickElement(i, el, e) {
+  if (!el) el = currentElements[i];
+  if (!el) return;
+  
+  const x = el.center[0];
+  const y = el.center[1];
+  const text = el.text || el.content_desc || `[${i}]`;
+  
+  toast(`🖱️ 点击 [${i}] ${text.substring(0,20)}`, 'success');
+  
+  if (isRecording) {
+    // Recording mode: click + capture + add tree node
+    const parentId = currentScreenNodeId || treeData.root_id;
+    if (!parentId) {
+      // No root yet, capture first as root
+      await capturePage();
+      return;
+    }
+    
+    try {
+      const elData = { ...el, index: i };
+      const r = await apiPost('/api/tree/click_and_capture', {
+        parent_id: parentId,
+        x: x, y: y,
+        element: elData,
+        wait_ms: 800
+      });
+      
+      if (r.success && r.new_node_id) {
+        toast(`✅ 节点已记录: ${text.substring(0,15)}`, 'success');
+        await loadTree();
+        currentElements = r.elements || [];
+        currentScreenshotRel = r.screenshot_rel || null;
+        currentScreenNodeId = r.new_node_id;
+        renderScreenFromNode(r.new_node_id);
+        document.getElementById('elemCount').textContent = `(${currentElements.length})`;
+      } else {
+        toast('录制失败: ' + (r.error || '未知错误'), 'error');
+      }
+    } catch(e) {
+      toast('录制失败', 'error');
+    }
+  } else {
+    // Normal mode: just click
+    try {
+      await apiGet(`/api/tap?x=${x}&y=${y}`);
+      setTimeout(() => capturePage(), 600);
+    } catch(e) {}
+  }
+}
+
+// ═════════════════════════════════════
+// Recording Toggle
+// ═════════════════════════════════════
+async function toggleRecording() {
+  isRecording = !isRecording;
+  const btn = document.getElementById('btnRecord');
+  
+  if (isRecording) {
+    btn.textContent = '⏹ 停止录制';
+    btn.classList.add('active');
+    toast('⏺ 录制模式已开启 - 每次点击热区将自动记录', 'success');
+    
+    // If no root yet, auto-capture
+    if (!treeData.root_id) {
+      await capturePage();
+    }
+  } else {
+    btn.textContent = '⏺ 开始录制';
+    btn.classList.remove('active');
+    toast('⏹ 录制已停止');
+  }
+  
+  // Refresh screen view to show/hide recording indicator
+  if (currentScreenNodeId) {
+    renderScreenFromNode(currentScreenNodeId);
+  } else {
+    renderScreenLive();
+  }
+}
+
+// ═════════════════════════════════════
+// Tree Management
+// ═════════════════════════════════════
+async function loadTree() {
+  try {
+    const t = await apiGet('/api/tree');
+    treeData = t;
+    renderTree();
+    updateTreeButtons();
+  } catch(e) {}
+}
+
+function renderTree() {
+  const body = document.getElementById('treeBody');
+  if (!treeData.nodes || treeData.nodes.length === 0) {
+    body.innerHTML = `<div class="tree-empty">📸 点击「抓取页面」开始探索<br>或打开录制模式自动记录</div>`;
+    return;
+  }
+  
+  function renderNode(node, level) {
+    const hasChildren = node.children && node.children.length > 0;
+    const isActive = node.id === activeNodeId;
+    const isCurrent = node.id === currentScreenNodeId;
+    const ca = node.click_action;
+    const clickBadge = ca ? (ca.text || ca.content_desc || `#${ca.index}`) : '';
+    
+    const indent = level * 20;
+    return `
+      <div class="tree-node">
+        <div class="tree-node-row${isActive ? ' active' : ''}${isCurrent ? ' current' : ''}"
+             style="padding-left:${8 + indent}px"
+             onclick="selectTreeNode('${node.id}')">
+          <span class="tree-toggle${hasChildren ? '' : ' hidden'}"
+                onclick="event.stopPropagation();toggleTreeNode('${node.id}')">
+            ▸
+          </span>
+          <span class="tree-name" title="${node.name}">${node.name}</span>
+          ${clickBadge ? `<span class="tree-click-badge">→${escapeHtml(clickBadge.substring(0,10))}</span>` : ''}
+          <span class="tree-time">${node.timestamp || ''}</span>
+          <span class="tree-actions">
+            <button class="tree-icon-btn" title="重命名" onclick="event.stopPropagation();renamePrompt('${node.id}')">✏️</button>
+            <button class="tree-icon-btn" title="删除" onclick="event.stopPropagation();deleteNode('${node.id}')">🗑</button>
+          </span>
+        </div>
+        <div class="tree-children${level >= 2 ? '' : ''}" id="treeChildren_${node.id}">
+          ${hasChildren ? node.children.map(cid => {
+            const cn = treeData.nodes.find(n => n.id === cid);
+            return cn ? renderNode(cn, level + 1) : '';
+          }).join('') : ''}
+        </div>
+      </div>`;
+  }
+  
+  const rootNode = treeData.nodes.find(n => n.id === treeData.root_id);
+  body.innerHTML = rootNode ? renderNode(rootNode, 0) : '<div class="tree-empty">🌳 空树</div>';
+}
+
+function toggleTreeNode(nodeId) {
+  const el = document.getElementById('treeChildren_' + nodeId);
+  if (!el) return;
+  el.classList.toggle('collapsed');
+  // Update toggle icon
+  const toggle = el.previousElementSibling?.querySelector('.tree-toggle');
+  if (toggle) {
+    toggle.textContent = el.classList.contains('collapsed') ? '▸' : '▾';
+  }
+}
+
+function collapseAllTree() {
+  document.querySelectorAll('.tree-children').forEach(el => el.classList.add('collapsed'));
+  document.querySelectorAll('.tree-toggle').forEach(el => { if (!el.classList.contains('hidden')) el.textContent = '▸'; });
+}
+
+function selectTreeNode(nodeId) {
+  activeNodeId = nodeId;
+  renderTree();
+  
+  const node = treeData.nodes.find(n => n.id === nodeId);
+  if (node) {
+    currentElements = node.elements || [];
+    currentScreenNodeId = nodeId;
+    renderScreenFromNode(nodeId);
+    document.getElementById('currentNodeLabel').textContent = '当前: ' + node.name;
+    showNodeEditor(node);
+  }
+}
+
+async function deleteNode(nodeId) {
+  if (!confirm('删除此节点及其所有子节点？')) return;
+  await apiPost('/api/tree/delete', { node_id: nodeId });
+  toast('✅ 节点已删除', 'success');
+  
+  if (activeNodeId === nodeId) activeNodeId = null;
+  if (currentScreenNodeId === nodeId) currentScreenNodeId = null;
+  
+  await loadTree();
+  if (!currentScreenNodeId) renderScreenLive();
+}
+
+async function clearTree() {
+  if (!confirm('清空整个探索树？这将删除所有录制的节点。')) return;
+  await apiPost('/api/tree/clear');
+  treeData = { root_id: null, nodes: [] };
+  activeNodeId = null;
+  currentScreenNodeId = null;
+  currentElements = [];
+  renderTree();
+  renderScreenLive();
+  document.getElementById('elemList').innerHTML = '';
+  document.getElementById('elemCount').textContent = '';
+  document.getElementById('currentNodeLabel').textContent = '';
+  document.getElementById('nodeEditor').classList.remove('visible');
+  toast('✅ 树已清空', 'success');
+  updateTreeButtons();
+  
+  // If recording is on, auto-recapture
+  if (isRecording) {
+    setTimeout(() => capturePage(), 500);
+  }
+}
+
+function updateTreeButtons() {
+  const hasData = treeData.nodes && treeData.nodes.length > 0;
+  document.getElementById('btnExport').disabled = !hasData;
+  document.getElementById('btnClearTree').disabled = !hasData;
+}
+
+// ═════════════════════════════════════
+// Node Editor
+// ═════════════════════════════════════
+function showNodeEditor(node) {
+  const editor = document.getElementById('nodeEditor');
+  editor.classList.add('visible');
+  document.getElementById('nodeName').value = node.name || '';
+  document.getElementById('nodeNotes').value = node.notes || '';
+}
+
+async function saveNodeName() {
+  if (!activeNodeId) return;
+  const name = document.getElementById('nodeName').value.trim();
+  if (!name) return;
+  await apiPost('/api/tree/rename', { node_id: activeNodeId, name: name });
+  // Update local tree
+  const node = treeData.nodes.find(n => n.id === activeNodeId);
+  if (node) node.name = name;
+  renderTree();
+}
+
+async function saveNodeNotes() {
+  if (!activeNodeId) return;
+  const notes = document.getElementById('nodeNotes').value.trim();
+  await apiPost('/api/tree/notes', { node_id: activeNodeId, notes: notes });
+  const node = treeData.nodes.find(n => n.id === activeNodeId);
+  if (node) node.notes = notes;
+}
+
+async function renamePrompt(nodeId) {
+  const node = treeData.nodes.find(n => n.id === nodeId);
+  if (!node) return;
+  const name = prompt('重命名节点:', node.name.replace(/^[🏠📄] /, ''));
+  if (name && name.trim()) {
+    await apiPost('/api/tree/rename', { node_id: nodeId, name: name.trim() });
+    node.name = name.trim();
+    activeNodeId = nodeId;
+    renderTree();
+    if (currentScreenNodeId === nodeId) {
+      document.getElementById('currentNodeLabel').textContent = '当前: ' + node.name;
+      if (document.getElementById('nodeEditor').classList.contains('visible')) {
+        document.getElementById('nodeName').value = node.name;
+      }
+    }
+  }
+}
+
+// ═════════════════════════════════════
+// Export
+// ═════════════════════════════════════
+async function exportTree() {
+  try {
+    toast('📦 正在打包完整报告...', 'info');
+    const r = await fetch(API + '/api/tree/export_full');
+    if (!r.ok) { throw new Error('HTTP ' + r.status); }
+    const blob = await r.blob();
+    
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'ui_exploration_' + new Date().toISOString().slice(0,10) + '.zip';
+    a.click();
+    URL.revokeObjectURL(url);
+    toast('✅ 报告已下载 (含 HTML + MD + JSON + 截图)', 'success');
+  } catch(e) {
+    toast('导出失败: ' + e.message, 'error');
+  }
+}
+
+// ═════════════════════════════════════
+// Keyboard shortcuts
+// ═════════════════════════════════════
+document.addEventListener('keydown', (e) => {
+  if (e.ctrlKey || e.metaKey) {
+    switch(e.key.toLowerCase()) {
+      case 'r':
+        e.preventDefault();
+        capturePage();
+        break;
+      case 'e':
+        e.preventDefault();
+        toggleRecording();
+        break;
+    }
+  }
+});
+
+// ═════════════════════════════════════
+// Start
+// ═════════════════════════════════════
+init();
+</script>
+</body>
+</html>

@@ -1,0 +1,67 @@
+[
+  {
+    "action": "launch",
+    "package": "com.aqara.aiot",
+    "wait_ms": 3000,
+    "_comment": "启动 Aqara APP，等待加载"
+  },
+  {
+    "action": "capture",
+    "_comment": "抓取首页截图+XML"
+  },
+  {
+    "action": "save_state",
+    "name": "01_home_page",
+    "_comment": "保存首页状态"
+  },
+  {
+    "action": "print_summary",
+    "_comment": "打印首页可点击元素"
+  },
+  {
+    "action": "click_text",
+    "text": "设备",
+    "wait_ms": 1500,
+    "_comment": "点击底部导航：设备"
+  },
+  {
+    "action": "capture"
+  },
+  {
+    "action": "save_state",
+    "name": "02_device_page"
+  },
+  {
+    "action": "print_summary"
+  },
+  {
+    "action": "click_text",
+    "text": "自动化",
+    "wait_ms": 1500,
+    "_comment": "点击底部导航：自动化"
+  },
+  {
+    "action": "capture"
+  },
+  {
+    "action": "save_state",
+    "name": "03_automation_page"
+  },
+  {
+    "action": "click_text",
+    "text": "我的",
+    "wait_ms": 1000,
+    "_comment": "点击底部导航：我的"
+  },
+  {
+    "action": "capture"
+  },
+  {
+    "action": "save_state",
+    "name": "04_profile_page"
+  },
+  {
+    "action": "wait",
+    "ms": 500
+  }
+]

@@ -1,0 +1,31 @@
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.egg-info/
+dist/
+build/
+
+# ADB Workspace (runtime data)
+adb_workspace/*.png
+adb_workspace/*.xml
+adb_workspace/*.zip
+adb_workspace/*.log
+
+# Export samples
+export_sample/
+export_sample2/
+
+# Logs
+*.log
+
+# OS
+.DS_Store
+Thumbs.db
+
+# IDE
+.vscode/
+.idea/
+
+# Backup files
+*.bak

@@ -1,0 +1,31 @@
+[
+  {
+    "action": "capture",
+    "_comment": "先抓取当前页面"
+  },
+  {
+    "action": "print_summary",
+    "_comment": "列出所有可点击元素"
+  },
+  {
+    "action": "save_state",
+    "name": "step_01"
+  },
+  {
+    "_comment": "根据实际元素修改下面的操作",
+    "action": "click_text",
+    "text": "请替换为实际元素文字",
+    "wait_ms": 1000
+  },
+  {
+    "action": "capture"
+  },
+  {
+    "action": "save_state",
+    "name": "step_02"
+  },
+  {
+    "action": "back",
+    "wait_ms": 800
+  }
+]
